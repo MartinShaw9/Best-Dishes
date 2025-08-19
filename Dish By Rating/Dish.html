@@ -1,0 +1,1326 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DishScout Pro — Find the Best-Rated Dishes in Your City</title>
+  <meta name="description" content="Discover the highest-rated dishes across cities with critic-weighted reviews, rich filters, maps, and accessibility." />
+
+  <!-- Leaflet for maps -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+  <style>
+    :root{
+      --bg:#0b0f14;         /* deep charcoal */
+      --card:#121823;       /* panel bg */
+      --muted:#8892a6;      /* secondary text */
+      --text:#e6edf6;       /* primary text */
+      --accent:#00d084;     /* emerald */
+      --accent-2:#6ca3ff;   /* soft blue */
+      --danger:#ff5c7a;     /* coral */
+      --warning:#ffcc66;    /* amber */
+      --success:#27d07d;    /* green */
+      --chip:#1b2330;
+      --border: #233044;
+      --shadow: 0 10px 30px rgba(0,0,0,.35);
+    }
+
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text); font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+    }
+
+    /* Header */
+    .app-header{ position: sticky; top:0; z-index: 20; backdrop-filter: blur(10px); background: linear-gradient(180deg, rgba(10,14,20,.9), rgba(10,14,20,.6)); border-bottom: 1px solid var(--border); }
+    .wrap{ max-width: 1200px; margin: 0 auto; padding: 16px; }
+    .brand{ display:flex; align-items:center; gap:12px; }
+    .brand .logo{ width:36px; height:36px; border-radius:10px; background: linear-gradient(135deg,var(--accent),var(--accent-2)); box-shadow: var(--shadow); display:grid; place-items:center; font-weight:800; color:#05291a; }
+    .brand h1{ font-size: clamp(18px, 2vw, 22px); margin:0; letter-spacing:.3px; }
+
+    /* Search Row */
+    .search-row{ display:grid; grid-template-columns: 1.2fr .9fr .6fr auto; gap:10px; align-items: center; margin-top: 12px; }
+    .search-row input, .search-row select, .search-row button{ height: 44px; border-radius: 12px; border:1px solid var(--border); background: var(--card); color: var(--text); padding: 0 12px; }
+    .search-row input::placeholder{ color: #6d778b; }
+    .search-row button.primary{ background: linear-gradient(135deg,var(--accent), #2de1a0); color:#062b1b; font-weight: 700; border:none; }
+    .search-row button.ghost{ background: transparent; border:1px dashed var(--border); color: var(--muted); }
+
+    .chips{ display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+    .chip{ background: var(--chip); border:1px solid var(--border); color: var(--muted); padding: 6px 10px; border-radius: 999px; font-size: 12px; }
+
+    /* Layout */
+    .layout{ display:grid; grid-template-columns: 1.25fr .75fr; gap:14px; max-width:1200px; margin: 14px auto; padding: 0 16px 24px; }
+    @media (max-width: 1000px){ .layout{ grid-template-columns: 1fr; } }
+
+    /* Panels */
+    .panel{ background: var(--card); border:1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); }
+    .panel-header{ display:flex; justify-content: space-between; align-items:center; padding:14px 16px; border-bottom:1px solid var(--border); }
+    .panel-body{ padding: 10px 12px 12px; }
+
+    /* Filters */
+    .filters{ display:grid; grid-template-columns: repeat(4, 1fr); gap:10px; }
+    .filters select, .filters input{ height: 40px; border-radius:10px; border:1px solid var(--border); background: #0e1520; color: var(--text); padding:0 10px; }
+    @media (max-width: 900px){ .filters{ grid-template-columns: 1fr 1fr; } }
+
+    /* Results */
+    .result{ display:grid; grid-template-columns: 96px 1fr auto; gap:12px; padding:12px; border-bottom:1px solid var(--border); }
+    .result:last-child{ border-bottom: none; }
+    .thumb{ width:96px; height:96px; border-radius:12px; overflow:hidden; background:#09111b; border:1px solid var(--border); }
+    .thumb img{ width:100%; height:100%; object-fit:cover; }
+    .title{ margin:0; font-size: 16px; }
+    .subtitle{ margin:2px 0 8px; font-size: 13px; color: var(--muted); }
+    .badges{ display:flex; gap:6px; flex-wrap:wrap; }
+    .badge{ background:#0a1a13; color:#7be4b0; border:1px solid #0e2c1f; padding:4px 8px; border-radius:999px; font-size:11px; }
+    .badge.warn{ background:#1c1403; color:#ffd27e; border-color:#3a2802; }
+    .badge.crit{ background:#1d0a12; color:#ff95a7; border-color:#3a0f17; }
+
+    .actions{ display:flex; flex-direction:column; gap:8px; }
+    .btn{ height:36px; border-radius:10px; border:1px solid var(--border); background:#0f1622; color:var(--text); padding:0 10px; cursor:pointer; }
+    .btn.primary{ background:linear-gradient(135deg,var(--accent), #2de1a0); color:#062b1b; border:none; font-weight:700; }
+
+    /* Rating stars */
+    .stars{ display:inline-flex; align-items:center; gap:6px; }
+    .star-wrap{ position:relative; width:96px; height:18px; display:inline-block; }
+    .star-bg, .star-fg{ position:absolute; inset:0; mask:url('data:image/svg+xml;utf8,<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 110 20\"><defs><path id=\"s\" d=\"M10 15l-6 3 2-6-5-4 6-.5L10 2l3 5.5 6 .5-5 4 2 6z\"/></defs><use href=\"#s\" x=\"0\"/><use href=\"#s\" x=\"22\"/><use href=\"#s\" x=\"44\"/><use href=\"#s\" x=\"66\"/><use href=\"#s\" x=\"88\"/></svg>') center/contain no-repeat; -webkit-mask: url('data:image/svg+xml;utf8,<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 110 20\"><defs><path id=\"s\" d=\"M10 15l-6 3 2-6-5-4 6-.5L10 2l3 5.5 6 .5-5 4 2 6z\"/></defs><use href=\"#s\" x=\"0\"/><use href=\"#s\" x=\"22\"/><use href=\"#s\" x=\"44\"/><use href=\"#s\" x=\"66\"/><use href=\"#s\" x=\"88\"/></svg>') center/contain no-repeat; }
+    .star-bg{ background: #253248; }
+    .star-fg{ background: linear-gradient(90deg, #f9d86e, #ffd95e); width:0%; overflow:hidden; border-radius:4px; }
+    .rating-text{ font-size:12px; color: var(--muted); }
+
+    /* Drawer / Details */
+    dialog{ width:min(880px, 96vw); border:none; border-radius:18px; background: var(--card); color: var(--text); box-shadow: var(--shadow); }
+    dialog::backdrop{ background: rgba(0,0,0,.55); }
+    .detail{ display:grid; grid-template-columns: 1.2fr .8fr; gap:14px; }
+    @media (max-width: 900px){ .detail{ grid-template-columns: 1fr; } }
+    .gallery{ display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
+    .gallery img{ width:100%; height:160px; object-fit:cover; border-radius:12px; border:1px solid var(--border); }
+
+    .kv{ display:grid; grid-template-columns: 120px 1fr; gap:8px; font-size:14px; }
+    .kv .k{ color: var(--muted); }
+
+    .progress{ display:grid; gap:6px; margin-top:8px; }
+    .bar{ display:flex; align-items:center; gap:8px; }
+    .bar .track{ flex:1; height:8px; background:#0e1520; border:1px solid var(--border); border-radius: 999px; overflow:hidden; }
+    .bar .fill{ height:100%; background:linear-gradient(90deg,#ffe28a,#ffc84a); }
+
+    .map{ height: 360px; border-radius: 14px; border:1px solid var(--border); overflow:hidden; }
+
+    /* Footer */
+    .app-footer{ text-align:center; color: var(--muted); padding: 14px; border-top:1px solid var(--border); }
+
+    /* Accessibility helpers */
+    .sr-only{ position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); border:0; }
+  </style>
+</head>
+<body>
+  <header class="app-header" role="banner">
+    <div class="wrap">
+      <div class="brand" aria-label="DishScout Pro">
+        <div class="logo" aria-hidden="true">DS</div>
+        <h1>DishScout Pro <span style="color:var(--muted); font-weight:500">· Expert-rated dishes by city</span></h1>
+      </div>
+
+      <!-- Search Row -->
+      <div class="search-row" role="search" aria-label="Search dishes by name and city">
+        <div style="position:relative">
+          <label for="dishInput" class="sr-only">Search dish</label>
+          <input id="dishInput" type="text" placeholder="Search a dish (e.g., Hyderabadi Biryani, Masala Dosa)" autocomplete="off" aria-autocomplete="list" aria-expanded="false" aria-owns="dish-listbox" />
+          <ul id="dishSug" role="listbox" aria-label="Dish suggestions" style="position:absolute; left:0; right:0; top:46px; background:var(--card); border:1px solid var(--border); border-radius:12px; list-style:none; padding:6px; margin:0; display:none; max-height:240px; overflow:auto; z-index:25;"></ul>
+        </div>
+
+        <div>
+          <label for="citySelect" class="sr-only">Select city</label>
+          <select id="citySelect" aria-label="City selector">
+            <option value="">All Cities</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="sortSelect" class="sr-only">Sort results</label>
+          <select id="sortSelect" aria-label="Sort results">
+            <option value="best">Sort: Best Overall</option>
+            <option value="rating">Highest Rating</option>
+            <option value="reviews">Most Reviewed</option>
+            <option value="new">Newest Reviews</option>
+            <option value="near">Nearest</option>
+            <option value="priceAsc">Price: Low to High</option>
+            <option value="priceDesc">Price: High to Low</option>
+          </select>
+        </div>
+
+        <div style="display:flex; gap:8px;">
+          <button id="toggleFilters" class="ghost" aria-expanded="false" aria-controls="filterPanel">Filters</button>
+          <button id="locateBtn" class="primary">Use My Location</button>
+        </div>
+      </div>
+
+      <div class="chips" aria-label="Quick dietary filters">
+        <button class="chip" data-quick="veg" aria-pressed="false">Vegetarian</button>
+        <button class="chip" data-quick="vegan" aria-pressed="false">Vegan</button>
+        <button class="chip" data-quick="glutenfree" aria-pressed="false">Gluten-free</button>
+        <button class="chip" data-quick="spicy3" aria-pressed="false">Spicy 3+ 🌶️</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="layout" aria-label="Results and map">
+      <!-- Left: Results + Filters -->
+      <div class="panel" id="resultsPanel">
+        <div class="panel-header">
+          <strong id="resultCount">0 results</strong>
+          <div>
+            <label class="sr-only" for="modSwitch">Moderator mode</label>
+            <input type="checkbox" id="modSwitch" /> <span aria-hidden="true" style="color:var(--muted); font-size:12px">Mod Mode (demo)</span>
+          </div>
+        </div>
+        <div id="filterPanel" class="panel-body" hidden>
+          <div class="filters" role="region" aria-label="Advanced filters">
+            <select id="cuisineFilter" aria-label="Cuisine type">
+              <option value="">All cuisines</option>
+            </select>
+            <select id="dietFilter" aria-label="Dietary restrictions">
+              <option value="">All dietary</option>
+              <option value="vegetarian">Vegetarian</option>
+              <option value="vegan">Vegan</option>
+              <option value="glutenfree">Gluten-free</option>
+              <option value="containsnuts">Contains nuts</option>
+              <option value="dairyfree">Dairy-free</option>
+            </select>
+            <select id="typeFilter" aria-label="Restaurant type">
+              <option value="">All restaurant types</option>
+              <option>Fine Dining</option>
+              <option>Casual Dining</option>
+              <option>Quick Service</option>
+              <option>Chain</option>
+              <option>Café</option>
+              <option>Food Truck</option>
+            </select>
+            <select id="priceFilter" aria-label="Price range">
+              <option value="">Any price</option>
+              <option value="1">₹ — Budget</option>
+              <option value="2">₹₹ — Moderate</option>
+              <option value="3">₹₹₹ — Premium</option>
+            </select>
+          </div>
+        </div>
+        <div id="results" class="panel-body" role="list" aria-label="Dish results"></div>
+      </div>
+
+      <!-- Right: Map & Info -->
+      <aside class="panel" aria-label="Map and tips">
+        <div class="panel-header">
+          <strong>Map</strong>
+          <span id="openClosedLegend" style="color:var(--muted); font-size:12px">● Open now · ○ Closed</span>
+        </div>
+        <div class="panel-body">
+          <div id="map" class="map" role="application" aria-label="Results map"></div>
+          <div style="margin-top:12px; font-size:13px; color:var(--muted)">
+            Tip: sort by <b>Nearest</b> after allowing location access for hyper-local picks.
+          </div>
+        </div>
+      </aside>
+    </section>
+  </main>
+
+  <footer class="app-footer" role="contentinfo">
+    <div>© <span id="year"></span> DishScout Pro — Demo. Ratings weigh critics & verified reviews higher, and recent feedback more. Images are illustrative.</div>
+  </footer>
+
+  <!-- Detail dialog -->
+  <dialog id="detailDialog" aria-labelledby="detailTitle">
+    <div style="padding:16px 16px 10px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:start; gap:10px;">
+      <div>
+        <h2 id="detailTitle" style="margin:0 0 6px;">Dish Name</h2>
+        <div id="detailSub" style="color:var(--muted); font-size:13px;">Restaurant · City</div>
+      </div>
+      <button class="btn" onclick="document.getElementById('detailDialog').close();" aria-label="Close details">Close ✕</button>
+    </div>
+    <div class="panel-body">
+      <div class="detail">
+        <div>
+          <div class="gallery" id="detailGallery"></div>
+          <div style="margin-top:10px; display:flex; gap:10px; flex-wrap:wrap;">
+            <button id="favBtn" class="btn">♡ Save</button>
+            <label class="btn" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+              <input id="photoInput" type="file" accept="image/*" style="display:none" />➕ Add Photo
+            </label>
+            <a id="siteLink" class="btn" href="#" target="_blank" rel="noopener">Website ↗</a>
+            <a id="reserveLink" class="btn" href="#" target="_blank" rel="noopener">Reserve ↗</a>
+          </div>
+        </div>
+        <div>
+          <div class="stars" id="detailStars" aria-label="Average rating"><div class="star-wrap"><div class="star-bg"></div><div class="star-fg" style="width:0%"></div></div><span class="rating-text"></span></div>
+          <div class="kv" style="margin-top:8px;">
+            <div class="k">Price</div>
+            <div id="detailPrice">₹ —</div>
+            <div class="k">Serving</div>
+            <div id="detailServing">—</div>
+            <div class="k">Dietary</div>
+            <div id="detailDiet">—</div>
+            <div class="k">Allergens</div>
+            <div id="detailAllergens">—</div>
+            <div class="k">Description</div>
+            <div id="detailDesc">—</div>
+            <div class="k">Contact</div>
+            <div id="detailContact">—</div>
+            <div class="k">Address</div>
+            <div id="detailAddress">—</div>
+            <div class="k">Hours</div>
+            <div id="detailHours">—</div>
+          </div>
+
+          <div style="margin-top:12px;">
+            <strong>Rating breakdown</strong>
+            <div id="breakdown" class="progress" aria-label="Rating distribution"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <script>
+    // ------------------------------
+    // Utilities
+    // ------------------------------
+    const $ = (sel, el=document) => el.querySelector(sel);
+    const $$ = (sel, el=document) => Array.from(el.querySelectorAll(sel));
+
+    const km = (m) => (m/1000).toFixed(1);
+    const toRs = (n) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(n);
+    const fmtTime = (s) => s.padStart(5,'0');
+
+    // Haversine distance in meters
+    function distanceMeters(a, b){
+      const R = 6371e3;
+      const toRad = (d)=> d*Math.PI/180;
+      const dLat = toRad(b.lat - a.lat);
+      const dLon = toRad(b.lng - a.lng);
+      const lat1 = toRad(a.lat), lat2 = toRad(b.lat);
+      const h = Math.sin(dLat/2)**2 + Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLon/2)**2;
+      return 2*R*Math.asin(Math.sqrt(h));
+    }
+
+    function isOpenNow(hours){
+      // hours: {0..6: [["HH:MM","HH:MM"], ...] } 0=Sun
+      const now = new Date();
+      const day = now.getDay();
+      const todays = hours[day] || [];
+      const cur = now.toTimeString().slice(0,5);
+      return todays.some(([open, close]) => cur >= open && cur <= close);
+    }
+
+    function starPercent(r){
+      return Math.max(0, Math.min(100, (r/5)*100));
+    }
+
+    function renderBreakdown(el, counts){
+      const total = Object.values(counts).reduce((a,b)=>a+b,0) || 1;
+      const order = [5,4,3,2,1];
+      el.innerHTML = order.map(st => {
+        const pct = Math.round((counts[st]||0)/total*100);
+        return `<div class="bar"><div style="width:32px; text-align:right">${st}★</div><div class="track"><div class="fill" style="width:${pct}%"></div></div><div style="width:34px; text-align:right">${pct}%</div></div>`
+      }).join('');
+    }
+
+    function humanDietTags(tags){
+      const map = { vegetarian:'Vegetarian', vegan:'Vegan', glutenfree:'Gluten-free', dairyfree:'Dairy-free' };
+      const spicy = tags.spicy ? `Spicy ${'🌶️'.repeat(tags.spicy)}` : '';
+      const basics = Object.keys(map).filter(k=>tags[k]).map(k=>map[k]);
+      return [ ...basics, spicy ].filter(Boolean).join(', ');
+    }
+
+    function humanHours(hours){
+      const days=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+      return days.map((d,i)=>{
+        const slots = hours[i]||[];
+        if(!slots.length) return `${d}: Closed`;
+        return `${d}: ` + slots.map(([o,c])=>`${o}-${c}`).join(', ');
+      }).join(' · ');
+    }
+
+    // ------------------------------
+    // Demo Data (Cities, Restaurants, Dishes, Reviews)
+    // ------------------------------
+    const data = {
+      cities:[
+        { id:'hyd', name:'Hyderabad', coords:{lat:17.3850, lng:78.4867}, tz:'Asia/Kolkata' },
+        { id:'mum', name:'Mumbai', coords:{lat:19.0760, lng:72.8777}, tz:'Asia/Kolkata' },
+        { id:'del', name:'Delhi', coords:{lat:28.6139, lng:77.2090}, tz:'Asia/Kolkata' },
+        { id:'blr', name:'Bengaluru', coords:{lat:12.9716, lng:77.5946}, tz:'Asia/Kolkata' },
+        { id:'chn', name:'Chennai', coords:{lat:13.0827, lng:80.2707}, tz:'Asia/Kolkata' },
+      ],
+      restaurants:[
+        {
+          id:'paradise-sec', city:'hyd', name:'Paradise Biryani — Secunderabad', type:'Chain',
+          coords:{lat:17.4422, lng:78.4980},
+          address:'SD Road, Secunderabad, Hyderabad, Telangana',
+          phone:'+91 40 2789 1234', website:'https://www.paradisefoodcourt.in', socials:{instagram:'#'},
+          hours:{0:[["11:00","23:00"]],1:[["11:00","23:00"]],2:[["11:00","23:00"]],3:[["11:00","23:00"]],4:[["11:00","23:30"]],5:[["11:00","23:30"]],6:[["11:00","23:00"]]},
+          images:[
+            'https://images.unsplash.com/photo-1604908177730-945f2752d3d6?q=80&w=1600&auto=format&fit=crop',
+            'https://images.unsplash.com/photo-1617191519400-0e36e7f4d227?q=80&w=1600&auto=format&fit=crop'
+          ]
+        },
+        {
+          id:'britannia', city:'mum', name:'Britannia & Co.', type:'Casual Dining',
+          coords:{lat:18.9389, lng:72.8355},
+          address:'Wakefield House, Ballard Estate, Mumbai, Maharashtra',
+          phone:'+91 22 2261 5264', website:'https://britanniarestaurant.in', socials:{instagram:'#'},
+          hours:{0:[],1:[["12:00","22:30"]],2:[["12:00","22:30"]],3:[["12:00","22:30"]],4:[["12:00","22:30"]],5:[["12:00","22:30"]],6:[["12:00","22:30"]]},
+          images:[
+            'https://images.unsplash.com/photo-1504674900247-0877df9cc836?q=80&w=1600&auto=format&fit=crop',
+            'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?q=80&w=1600&auto=format&fit=crop'
+          ]
+        },
+        {
+          id:'karims', city:'del', name:"Karim's Jama Masjid", type:'Casual Dining',
+          coords:{lat:28.6506, lng:77.2334}, address:"Gali Kababian, Jama Masjid, Delhi",
+          phone:'+91 11 2326 4981', website:'https://karims.in', socials:{instagram:'#'},
+          hours:{0:[["12:00","23:30"]],1:[["12:00","23:30"]],2:[["12:00","23:30"]],3:[["12:00","23:30"]],4:[["12:00","23:30"]],5:[["12:00","23:30"]],6:[["12:00","23:30"]]},
+          images:[
+            'https://images.unsplash.com/photo-1544025162-d76694265947?q=80&w=1600&auto=format&fit=crop',
+            'https://images.unsplash.com/photo-1544025163-7094a3acb9a7?q=80&w=1600&auto=format&fit=crop'
+          ]
+        },
+        {
+          id:'mtr', city:'blr', name:'MTR — Lalbagh', type:'Casual Dining',
+          coords:{lat:12.9524, lng:77.5826}, address:'Lalbagh Rd, Bengaluru, Karnataka',
+          phone:'+91 80 2222 0022', website:'https://www.mavallitiffinrooms.com', socials:{},
+          hours:{0:[["07:00","22:00"]],1:[["07:00","22:00"]],2:[["07:00","22:00"]],3:[["07:00","22:00"]],4:[["07:00","22:00"]],5:[["07:00","22:00"]],6:[["07:00","22:00"]]},
+          images:[
+            'https://images.unsplash.com/photo-1601050690198-8c9370b0f2dc?q=80&w=1600&auto=format&fit=crop',
+            'https://images.unsplash.com/photo-1604908554020-1b5d2fe31abc?q=80&w=1600&auto=format&fit=crop'
+          ]
+        },
+        {
+          id:'buhari', city:'chn', name:'Buhari Hotel — Anna Salai', type:'Chain',
+          coords:{lat:13.0611, lng:80.2590}, address:'Anna Salai, Chennai, Tamil Nadu',
+          phone:'+91 44 2852 1642', website:'https://www.buhari.in', socials:{},
+          hours:{0:[["11:00","23:00"]],1:[["11:00","23:00"]],2:[["11:00","23:00"]],3:[["11:00","23:00"]],4:[["11:00","23:30"]],5:[["11:00","23:30"]],6:[["11:00","23:00"]]},
+          images:[
+            'https://images.unsplash.com/photo-1568605114967-8130f3a36994?q=80&w=1600&auto=format&fit=crop',
+            'https://images.unsplash.com/photo-1544025164-213997da5df0?q=80&w=1600&auto=format&fit=crop'
+          ]
+        }
+      ],
+      dishes:[
+        {
+          id:'hyd-biryani', rest:'paradise-sec', city:'hyd', name:'Hyderabadi Chicken Biryani', aliases:['Dum Biryani'], cuisine:'Hyderabadi', price:320, priceLevel:2,
+          serving:{ serves:2, portion:'Large handi', weight:'750g' },
+          diet:{ vegetarian:false, vegan:false, glutenfree:true, dairyfree:false, spicy:4, containsnuts:false },
+          allergens:['Dairy (yogurt)'],
+          description:'Long-grain basmati rice layered with marinated chicken, cooked over dum with saffron, fried onions, mint, and warm spices. Served with mirchi ka salan & raita.',
+          images:[
+            'https://images.unsplash.com/photo-1604908554088-0e4bdb19df2a?q=80&w=1600&auto=format&fit=crop',
+            'https://images.unsplash.com/photo-1604908554332-76859eaeed84?q=80&w=1600&auto=format&fit=crop'
+          ],
+          reviews:[
+            { role:'critic', verified:true, rating:4.7, comment:'A benchmark dum biryani—balanced heat, fragrant rice separation, moist chicken.', ts:'2025-07-28T12:00:00+05:30' },
+            { role:'user', verified:true, rating:4.5, comment:'Excellent aroma, generous portion.', ts:'2025-08-11T20:30:00+05:30' },
+            { role:'user', verified:false, rating:4.0, comment:'Tasty but a bit oily.', ts:'2025-06-10T14:05:00+05:30' },
+            { role:'user', verified:true, rating:4.8, comment:'Consistently great; salan is superb.', ts:'2025-08-15T13:12:00+05:30' }
+          ]
+        },
+        {
+          id:'mum-berry', rest:'britannia', city:'mum', name:'Berry Pulao (Mutton)', aliases:['Berry Pulao'], cuisine:'Parsi', price:690, priceLevel:3,
+          serving:{ serves:1, portion:'Medium', weight:'450g' },
+          diet:{ vegetarian:false, vegan:false, glutenfree:true, dairyfree:true, spicy:2, containsnuts:true },
+          allergens:['Nuts (berries sometimes processed with nuts)'],
+          description:'Fragrant rice with tender mutton, barberries, fried onions, and mild spices; a Mumbai-Parsi classic.',
+          images:[
+            'https://images.unsplash.com/photo-1546549039-49d0f5859a08?q=80&w=1600&auto=format&fit=crop'
+          ],
+          reviews:[
+            { role:'critic', verified:true, rating:4.6, comment:'Iconic, subtle sweetness with tart berries cutting through richness.', ts:'2025-07-05T12:00:00+05:30' },
+            { role:'user', verified:true, rating:4.4, comment:'Unique flavour profile, perfectly cooked rice.', ts:'2025-08-01T19:10:00+05:30' },
+            { role:'user', verified:false, rating:4.2, comment:'Portion could be larger for the price.', ts:'2025-05-22T13:40:00+05:30' }
+          ]
+        },
+        {
+          id:'del-korma', rest:'karims', city:'del', name:"Mutton Korma", aliases:['Qorma'], cuisine:'Mughlai', price:360, priceLevel:2,
+          serving:{ serves:2, portion:'Medium handi', weight:'600g' },
+          diet:{ vegetarian:false, vegan:false, glutenfree:true, dairyfree:false, spicy:3, containsnuts:false },
+          allergens:['Dairy'],
+          description:'Slow-braised mutton in an aromatic gravy of onions, yogurt, and garam masala; rich, silky, deeply savoury.',
+          images:[ 'https://images.unsplash.com/photo-1645719108701-50175b8d8ace?q=80&w=1600&auto=format&fit=crop' ],
+          reviews:[
+            { role:'critic', verified:true, rating:4.4, comment:'Classic old Delhi flavours, tender meat; watch the oil layer.', ts:'2025-07-19T18:00:00+05:30' },
+            { role:'user', verified:true, rating:4.3, comment:'Great with roomali roti!', ts:'2025-08-02T21:12:00+05:30' },
+            { role:'user', verified:false, rating:3.9, comment:'Crowded but worth it.', ts:'2025-04-30T14:12:00+05:30' }
+          ]
+        },
+        {
+          id:'blr-dosa', rest:'mtr', city:'blr', name:'Masala Dosa', aliases:['Mysore Masala Dosa'], cuisine:'South Indian', price:140, priceLevel:1,
+          serving:{ serves:1, portion:'Standard', weight:'220g' },
+          diet:{ vegetarian:true, vegan:false, glutenfree:false, dairyfree:false, spicy:1, containsnuts:false },
+          allergens:['Dairy (butter/ghee)'],
+          description:'Crisp golden dosa with a spiced potato filling; served with chutneys and sambar.',
+          images:[ 'https://images.unsplash.com/photo-1649694106706-4f0681c6f99c?q=80&w=1600&auto=format&fit=crop' ],
+          reviews:[
+            { role:'critic', verified:true, rating:4.8, comment:'Paper-crisp with superb fermentation tang; benchmark dosa.', ts:'2025-07-25T09:00:00+05:30' },
+            { role:'user', verified:true, rating:4.7, comment:'Consistently amazing; expect a queue.', ts:'2025-08-12T10:10:00+05:30' },
+            { role:'user', verified:false, rating:4.6, comment:'Ghee lovers’ paradise.', ts:'2025-06:02T08:02:00+05:30' }
+          ]
+        },
+        {
+          id:'chn-65', rest:'buhari', city:'chn', name:'Chicken 65', aliases:[], cuisine:'South Indian', price:260, priceLevel:1,
+          serving:{ serves:2, portion:'Small plate', weight:'300g' },
+          diet:{ vegetarian:false, vegan:false, glutenfree:true, dairyfree:true, spicy:3, containsnuts:false },
+          allergens:[],
+          description:'Crispy fried chicken morsels tossed with curry leaves, chilli, and aromatics; an iconic Chennai invention.',
+          images:[ 'https://images.unsplash.com/photo-1532550907401-a500c9a57435?q=80&w=1600&auto=format&fit=crop' ],
+          reviews:[
+            { role:'critic', verified:true, rating:4.5, comment:'Punchy, aromatic; balanced heat and texture.', ts:'2025-07-12T13:00:00+05:30' },
+            { role:'user', verified:true, rating:4.4, comment:'Crisp outside, juicy inside.', ts:'2025-08-03T20:22:00+05:30' },
+            { role:'user', verified:false, rating:4.1, comment:'Slightly salty on my visit.', ts:'2025-05-03T19:12:00+05:30' }
+          ]
+        }
+      ]
+    };
+
+    // Add cuisine list dynamically
+    const cuisineSet = new Set(data.dishes.map(d=>d.cuisine));
+
+    // ------------------------------
+    // State
+    // ------------------------------
+    const state = {
+      q:'', city:'', sort:'best', filters:{ cuisine:'', diet:'', type:'', price:'' },
+      myLoc:null, favorites: new Set(JSON.parse(localStorage.getItem('favorites')||'[]')),
+      mod:false
+    };
+
+    // ------------------------------
+    // Map Init
+    // ------------------------------
+    const map = L.map('map', { zoomControl: true }).setView([20.5937, 78.9629], 5);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap' }).addTo(map);
+    const markers = {};
+
+    // ------------------------------
+    // Init UI
+    // ------------------------------
+    (function init(){
+      $('#year').textContent = new Date().getFullYear();
+
+      // City select
+      const citySel = $('#citySelect');
+      data.cities.forEach(c=>{
+        const o = document.createElement('option');
+        o.value = c.id; o.textContent = c.name; citySel.appendChild(o);
+      });
+
+      // Cuisine filter
+      const cuisineSel = $('#cuisineFilter');
+      ;[...cuisineSet].sort().forEach(c=>{ const o=document.createElement('option'); o.textContent=c; cuisineSel.appendChild(o); });
+
+      // Events
+      $('#dishInput').addEventListener('input', onSearchInput);
+      $('#dishInput').addEventListener('keydown', onSugKeys);
+      $('#citySelect').addEventListener('change', e=>{ state.city=e.target.value; render(); });
+      $('#sortSelect').addEventListener('change', e=>{ state.sort=e.target.value; render(); });
+      $('#toggleFilters').addEventListener('click', toggleFilters);
+      $('#locateBtn').addEventListener('click', geolocate);
+      $('#cuisineFilter').addEventListener('change', e=>{ state.filters.cuisine=e.target.value; render(); });
+      $('#dietFilter').addEventListener('change', e=>{ state.filters.diet=e.target.value; render(); });
+      $('#typeFilter').addEventListener('change', e=>{ state.filters.type=e.target.value; render(); });
+      $('#priceFilter').addEventListener('change', e=>{ state.filters.price=e.target.value; render(); });
+      $('#modSwitch').addEventListener('change', e=>{ state.mod=e.target.checked; render(); });
+      $$('.chip').forEach(ch=> ch.addEventListener('click', onQuickChip));
+
+      // Seed suggestions
+      updateSuggestions('');
+
+      // First render
+      render();
+    })();
+
+    function toggleFilters(){
+      const p = $('#filterPanel');
+      const btn = $('#toggleFilters');
+      if(p.hasAttribute('hidden')){ p.removeAttribute('hidden'); btn.setAttribute('aria-expanded','true'); }
+      else { p.setAttribute('hidden',''); btn.setAttribute('aria-expanded','false'); }
+    }
+
+    function geolocate(){
+      if(!navigator.geolocation) return alert('Geolocation not supported in this browser.');
+      navigator.geolocation.getCurrentPosition(pos=>{
+        state.myLoc = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        map.setView([state.myLoc.lat, state.myLoc.lng], 11);
+        render();
+      }, err=>{
+        alert('Location access denied or unavailable.');
+      }, { enableHighAccuracy:true, timeout:8000 });
+    }
+
+    // ------------------------------
+    // Suggestions
+    // ------------------------------
+    function updateSuggestions(q){
+      const names = data.dishes.flatMap(d=> [d.name, ...(d.aliases||[])]);
+      const unique = [...new Set(names)].filter(n => n.toLowerCase().includes((q||'').toLowerCase())).slice(0,8);
+      const box = $('#dishSug');
+      box.innerHTML = '';
+      if(!q || !unique.length){ box.style.display='none'; return; }
+      unique.forEach((n,i)=>{
+        const li = document.createElement('li');
+        li.textContent = n; li.id = `sug-${i}`; li.role='option'; li.tabIndex=0; li.style.padding='8px 10px'; li.style.borderRadius='8px'; li.addEventListener('click',()=>{ $('#dishInput').value = n; state.q=n; box.style.display='none'; render(); });
+        li.addEventListener('keydown',(e)=>{ if(e.key==='Enter'){ li.click(); }});
+        li.addEventListener('mouseover',()=> li.style.background='#0e1520');
+        li.addEventListener('mouseout',()=> li.style.background='transparent');
+        box.appendChild(li);
+      });
+      box.style.display='block';
+      $('#dishInput').setAttribute('aria-expanded','true');
+    }
+
+    function onSearchInput(e){
+      const q = e.target.value.trim();
+      state.q = q; updateSuggestions(q); render();
+    }
+
+    function onSugKeys(e){
+      const box = $('#dishSug');
+      if(box.style.display==='none') return;
+      const items = $$('#dishSug li');
+      let idx = items.findIndex(li=> li===document.activeElement);
+      if(e.key==='ArrowDown'){ e.preventDefault(); (items[idx+1]||items[0]).focus(); }
+      if(e.key==='ArrowUp'){ e.preventDefault(); (items[idx-1]||items[items.length-1]).focus(); }
+      if(e.key==='Escape'){ box.style.display='none'; $('#dishInput').focus(); }
+    }
+
+    function onQuickChip(e){
+      const chip = e.currentTarget;
+      const key = chip.dataset.quick;
+      const pressed = chip.getAttribute('aria-pressed')==='true';
+      chip.setAttribute('aria-pressed', String(!pressed));
+      if(key==='veg'){ state.filters.diet = pressed? '' : 'vegetarian'; $('#dietFilter').value = state.filters.diet; }
+      if(key==='vegan'){ state.filters.diet = pressed? '' : 'vegan'; $('#dietFilter').value = state.filters.diet; }
+      if(key==='glutenfree'){ state.filters.diet = pressed? '' : 'glutenfree'; $('#dietFilter').value = state.filters.diet; }
+      if(key==='spicy3'){ /* handled at filter time via custom rule */ }
+      render();
+    }
+
+    // ------------------------------
+    // Ranking & Filtering
+    // ------------------------------
+    function computeStats(dish){
+      const counts = {1:0,2:0,3:0,4:0,5:0};
+      const weights = dish.reviews.map(r => {
+        const v = r.rating;
+        const roleW = r.role==='critic' ? 1.5 : 1.0;
+        const verW = r.verified ? 1.2 : 1.0;
+        return v * roleW * verW;
+      });
+      const sumWeights = dish.reviews.reduce((a,r)=> a + (r.role==='critic'?1.5:1.0)*(r.verified?1.2:1.0), 0) || 1;
+      const avg = weights.reduce((a,b)=>a+b,0) / sumWeights;
+      dish.reviews.forEach(r=>{ const k=Math.round(r.rating); counts[k]=(counts[k]||0)+1; });
+
+      const latest = Math.max(...dish.reviews.map(r=> new Date(r.ts).getTime()));
+      const days = (Date.now()-latest)/(1000*60*60*24);
+      const recency = Math.exp(-days/180); // ~6-month half-life
+      const verifiedRatio = dish.reviews.filter(r=>r.verified).length / dish.reviews.length;
+      const criticRatio = dish.reviews.filter(r=>r.role==='critic').length / dish.reviews.length;
+
+      const composite = avg + 0.12*Math.log10(1+dish.reviews.length) + 0.5*recency + 0.3*verifiedRatio + 0.2*criticRatio;
+      return { avg, counts, composite, latest, recency, verifiedRatio };
+    }
+
+    function applyFilters(dishes){
+      return dishes.filter(d=>{
+        if(state.city && d.city!==state.city) return false;
+        if(state.q){
+          const need = state.q.toLowerCase();
+          const pool = [d.name, ...(d.aliases||[])].join(' ').toLowerCase();
+          if(!pool.includes(need)) return false;
+        }
+        if(state.filters.cuisine && d.cuisine!==state.filters.cuisine) return false;
+        if(state.filters.price && String(d.priceLevel)!==state.filters.price) return false;
+        if(state.filters.diet){ if(!d.diet[state.filters.diet]) return false; }
+        if(state.filters.type){
+          const rest = data.restaurants.find(r=>r.id===d.rest);
+          if(!rest || rest.type!==state.filters.type) return false;
+        }
+        // quick chip spicy3
+        const spicyChip = $$('.chip').find(c=>c.dataset.quick==='spicy3');
+        if(spicyChip && spicyChip.getAttribute('aria-pressed')==='true'){
+          if(!d.diet.spicy || d.diet.spicy<3) return false;
+        }
+        return true;
+      });
+    }
+
+    function sortDishes(list){
+      return list.sort((a,b)=>{
+        const A = computeStats(a), B = computeStats(b);
+        const restA = data.restaurants.find(r=>r.id===a.rest), restB = data.restaurants.find(r=>r.id===b.rest);
+        if(state.sort==='best') return B.composite - A.composite || (B.avg - A.avg);
+        if(state.sort==='rating') return (B.avg - A.avg);
+        if(state.sort==='reviews') return (b.reviews.length - a.reviews.length) || (B.avg - A.avg);
+        if(state.sort==='new') return (B.latest - A.latest);
+        if(state.sort==='priceAsc') return (a.price - b.price);
+        if(state.sort==='priceDesc') return (b.price - a.price);
+        if(state.sort==='near' && state.myLoc){
+          const da = distanceMeters(state.myLoc, restA.coords), db = distanceMeters(state.myLoc, restB.coords);
+          return da - db;
+        }
+        return B.composite - A.composite;
+      });
+    }
+
+    // ------------------------------
+    // Render
+    // ------------------------------
+    function render(){
+      $('#dishSug').style.display='none';
+
+      let list = applyFilters([...data.dishes]);
+      list = sortDishes(list);
+
+      const resultsEl = $('#results');
+      resultsEl.innerHTML = '';
+      $('#resultCount').textContent = `${list.length} result${list.length!==1?'s':''}`;
+
+      // Reset markers
+      Object.values(markers).forEach(m=> m.remove());
+
+      const bounds = L.latLngBounds([]);
+
+      list.forEach(dish => {
+        const rest = data.restaurants.find(r=>r.id===dish.rest);
+        const st = computeStats(dish);
+        const open = isOpenNow(rest.hours);
+
+        // result row
+        const row = document.createElement('div'); row.className='result'; row.role='listitem'; row.tabIndex=0;
+        row.innerHTML = `
+          <div class="thumb" aria-hidden="true"><img src="${dish.images[0]||rest.images[0]}" alt="${dish.name} photo"/></div>
+          <div>
+            <h3 class="title">${dish.name} <span class="badge${dish.diet.vegetarian?'':' warn'}">${dish.diet.vegetarian?'Veg':'Non-Veg'}</span></h3>
+            <div class="subtitle">${rest.name} · ${data.cities.find(c=>c.id===dish.city).name}</div>
+            <div class="stars" aria-label="Average rating">
+              <div class="star-wrap"><div class="star-bg"></div><div class="star-fg" style="width:${starPercent(st.avg)}%"></div></div>
+              <span class="rating-text">${st.avg.toFixed(1)} · ${dish.reviews.length} reviews</span>
+              ${open?'<span class="badge">● Open</span>':'<span class="badge warn">○ Closed</span>'}
+              ${dish.reviews.some(r=>r.role==='critic')?'<span class="badge crit">Critic-reviewed</span>':''}
+            </div>
+            <div class="badges" style="margin-top:8px;">
+              <span class="badge">${dish.cuisine}</span>
+              <span class="badge">${'₹'.repeat(dish.priceLevel||1)}</span>
+              ${dish.diet.spicy?`<span class="badge warn">${'🌶️'.repeat(dish.diet.spicy)}</span>`:''}
+            </div>
+          </div>
+          <div class="actions">
+            <button class="btn" data-action="details">Details</button>
+            <button class="btn ${state.favorites.has(dish.id)?'':'primary'}" data-action="fav">${state.favorites.has(dish.id)?'Saved ★':'Save ♡'}</button>
+          </div>
+        `;
+
+        row.querySelector('[data-action="details"]').addEventListener('click', ()=> openDetails(dish.id));
+        row.querySelector('[data-action="fav"]').addEventListener('click', (e)=> toggleFav(dish.id, e.currentTarget));
+
+        resultsEl.appendChild(row);
+
+        // map marker
+        if(rest && rest.coords){
+          const m = L.marker([rest.coords.lat, rest.coords.lng]);
+          m.addTo(map).bindPopup(`<b>${dish.name}</b><br>${rest.name}<br>${data.cities.find(c=>c.id===dish.city).name}`);
+          markers[dish.id] = m; bounds.extend([rest.coords.lat, rest.coords.lng]);
+        }
+      });
+
+      if(bounds.isValid()) map.fitBounds(bounds.pad(0.2));
+    }
+
+    function toggleFav(id, btn){
+      if(state.favorites.has(id)){ state.favorites.delete(id); btn.textContent='Save ♡'; btn.classList.add('primary'); }
+      else { state.favorites.add(id); btn.textContent='Saved ★'; btn.classList.remove('primary'); }
+      localStorage.setItem('favorites', JSON.stringify([...state.favorites]));
+    }
+
+    // ------------------------------
+    // Detail Modal
+    // ------------------------------
+    function openDetails(id){
+      const dish = data.dishes.find(d=>d.id===id);
+      const rest = data.restaurants.find(r=>r.id===dish.rest);
+      const city = data.cities.find(c=>c.id===dish.city);
+      const st = computeStats(dish);
+
+      $('#detailTitle').textContent = dish.name;
+      $('#detailSub').textContent = `${rest.name} · ${city.name}`;
+      $('#detailStars .star-fg').style.width = `${starPercent(st.avg)}%`;
+      $('#detailStars .rating-text').textContent = `${st.avg.toFixed(1)} · ${dish.reviews.length} reviews`;
+      $('#detailPrice').textContent = `${toRs(dish.price)} — ${'₹'.repeat(dish.priceLevel||1)}`;
+      $('#detailServing').textContent = `${dish.serving.serves?`Serves ${dish.serving.serves}`:''} ${dish.serving.portion?`· ${dish.serving.portion}`:''} ${dish.serving.weight?`· ${dish.serving.weight}`:''}`.trim();
+      $('#detailDiet').textContent = humanDietTags(dish.diet) || '—';
+      $('#detailAllergens').textContent = dish.allergens && dish.allergens.length? dish.allergens.join(', ') : 'None listed';
+      $('#detailDesc').textContent = dish.description;
+      $('#detailContact').textContent = `${rest.phone}`;
+      $('#detailAddress').textContent = `${rest.address}`;
+      $('#detailHours').textContent = humanHours(rest.hours);
+      $('#siteLink').href = rest.website || '#';
+      $('#reserveLink').href = rest.reserve || rest.website || '#';
+
+      // Gallery = approved user photos + dish & rest photos
+      const gallery = $('#detailGallery');
+      gallery.innerHTML = '';
+      const approved = (JSON.parse(localStorage.getItem(`photos:${dish.id}`)||'[]')).filter(p=>p.approved || state.mod);
+      const imgs = [...(approved.map(p=>p.url)), ...(dish.images||[]), ...(rest.images||[])];
+      imgs.slice(0,6).forEach(src=>{
+        const im = document.createElement('img'); im.src = src; im.alt = `${dish.name} photo`; gallery.appendChild(im);
+      });
+
+      // Breakdown
+      renderBreakdown($('#breakdown'), st.counts);
+
+      // Favorite button state
+      const favBtn = $('#favBtn');
+      favBtn.textContent = state.favorites.has(dish.id) ? 'Saved ★' : '♡ Save';
+      favBtn.onclick = ()=>{ toggleFav(dish.id, favBtn); };
+
+      // Upload photo (goes to moderation queue unless in mod mode)
+      $('#photoInput').onchange = (e)=>{
+        const file = e.target.files[0]; if(!file) return;
+        const reader = new FileReader();
+        reader.onload = ()=>{
+          const items = JSON.parse(localStorage.getItem(`photos:${dish.id}`)||'[]');
+          items.push({ url: reader.result, approved: state.mod });
+          localStorage.setItem(`photos:${dish.id}`, JSON.stringify(items));
+          openDetails(dish.id); // refresh gallery
+          alert(state.mod? 'Photo added (approved).' : 'Photo submitted for moderation (demo).');
+        };
+        reader.readAsDataURL(file);
+      };
+
+      // If moderator, clicking an image toggles approval
+      if(state.mod){
+        $('#detailGallery').style.cursor='pointer';
+        $('#detailGallery').title='Moderator: click an uploaded image to toggle approval';
+        $('#detailGallery').addEventListener('click', (e)=>{
+          if(e.target.tagName!=='IMG') return;
+          const list = JSON.parse(localStorage.getItem(`photos:${dish.id}`)||'[]');
+          const idx = list.findIndex(p=>p.url===e.target.src);
+          if(idx>-1){ list[idx].approved = !list[idx].approved; localStorage.setItem(`photos:${dish.id}`, JSON.stringify(list)); openDetails(dish.id); }
+        }, { once:true });
+      } else {
+        $('#detailGallery').style.cursor='default';
+        $('#detailGallery').title='';
+      }
+
+      // Center map on restaurant
+      if(rest.coords){ map.setView([rest.coords.lat, rest.coords.lng], 14); markers[id]?.openPopup(); }
+
+      $('#detailDialog').showModal();
+    }
+
+    // ------------------------------
+    // Accessibility niceties
+    // ------------------------------
+    document.addEventListener('keydown', (e)=>{
+      if(e.key==='/' && document.activeElement.tagName!=='INPUT'){
+        e.preventDefault(); $('#dishInput').focus();
+      }
+      if(e.key==='Escape' && $('#detailDialog').open){ $('#detailDialog').close(); }
+    });
+
+    // Close suggestions when clicking outside
+    document.addEventListener('click', (e)=>{
+      if(!$('#dishSug').contains(e.target) && e.target!==$('#dishInput')){ $('#dishSug').style.display='none'; }
+    });
+/**
+ * DishScout Pro — Part 2 (Backend API)
+ * ------------------------------------
+ * Minimal Express server implementing:
+ *  - Critic/verified/recency-weighted ranking
+ *  - Queryable search & filters (dish, city, cuisine, diet, type, price)
+ *  - Sorting (best, rating, reviews, new, near, priceAsc/Desc)
+ *  - Distance sorting when lat/lng are provided
+ *  - Open/Closed state from weekly hours
+ *  - Endpoints for dishes, cities, restaurants, photos (demo), reviews (demo)
+ *  - Static serving for the Part 1 frontend (index.html)
+ *
+ * Quick start
+ * ----------
+ * 1) Save this file as server.js next to your Part 1 index.html
+ * 2) Create package.json with the following (or run npm init -y and edit):
+ *
+ *    {
+ *      "name": "dishscout-pro",
+ *      "version": "1.0.0",
+ *      "type": "module",
+ *      "scripts": { "start": "node server.js" },
+ *      "dependencies": { "cors": "^2.8.5", "express": "^4.19.2" }
+ *    }
+ *
+ * 3) npm install
+ * 4) npm start
+ * 5) Open http://localhost:8080
+ *
+ * Frontend integration (optional now, recommended next)
+ * -----------------------------------------------------
+ * In index.html, replace the in-memory list usage with a fetch to this API:
+ *
+ *    async function fetchDishes(params){
+ *      const qs = new URLSearchParams(params).toString();
+ *      const res = await fetch(`/api/dishes?${qs}`);
+ *      return await res.json();
+ *    }
+ *
+ * Then use fetchDishes({ q: state.q, city: state.city, sort: state.sort, cuisine: state.filters.cuisine, diet: state.filters.diet, type: state.filters.type, price: state.filters.price, lat: state.myLoc?.lat, lng: state.myLoc?.lng })
+ * and render the returned list the same way you currently render `data.dishes`.
+ */
+
+import express from 'express';
+import cors from 'cors';
+
+const app = express();
+app.use(cors());
+app.use(express.json({ limit: '3mb' }));
+app.use(express.urlencoded({ extended: true }));
+
+// Serve static Part 1 front-end (place index.html in the same folder)
+import { fileURLToPath } from 'url';
+import { dirname, resolve } from 'path';
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+app.use(express.static(__dirname));
+
+// ------------------------------
+// Utilities
+// ------------------------------
+const km = (m) => (m/1000).toFixed(1);
+const toRs = (n) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(n);
+
+function haversineMeters(a, b){
+  const R = 6371e3;
+  const toRad = (d)=> d*Math.PI/180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLon = toRad(b.lng - a.lng);
+  const lat1 = toRad(a.lat), lat2 = toRad(b.lat);
+  const h = Math.sin(dLat/2)**2 + Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLon/2)**2;
+  return 2*R*Math.asin(Math.sqrt(h));
+}
+
+function isOpenNow(hours){
+  // hours: {0..6: [["HH:MM","HH:MM"], ...] } 0=Sun
+  const now = new Date();
+  const day = now.getDay();
+  const todays = hours[day] || [];
+  const cur = now.toTimeString().slice(0,5);
+  return todays.some(([open, close]) => cur >= open && cur <= close);
+}
+
+function starPercent(r){
+  return Math.max(0, Math.min(100, (r/5)*100));
+}
+
+function renderBreakdownCounts(reviews){
+  const counts = {1:0,2:0,3:0,4:0,5:0};
+  reviews.forEach(r=>{ const k=Math.round(r.rating); counts[k]=(counts[k]||0)+1; });
+  return counts;
+}
+
+function computeStats(dish){
+  const weights = dish.reviews.map(r => {
+    const v = r.rating;
+    const roleW = r.role==='critic' ? 1.5 : 1.0;
+    const verW = r.verified ? 1.2 : 1.0;
+    return v * roleW * verW;
+  });
+  const sumWeights = dish.reviews.reduce((a,r)=> a + (r.role==='critic'?1.5:1.0)*(r.verified?1.2:1.0), 0) || 1;
+  const avg = weights.reduce((a,b)=>a+b,0) / sumWeights;
+
+  const latest = Math.max(...dish.reviews.map(r=> new Date(r.ts).getTime()));
+  const days = (Date.now()-latest)/(1000*60*60*24);
+  const recency = Math.exp(-days/180); // ~6-month half-life
+  const verifiedRatio = dish.reviews.filter(r=>r.verified).length / dish.reviews.length;
+  const criticRatio = dish.reviews.filter(r=>r.role==='critic').length / dish.reviews.length;
+
+  const composite = avg + 0.12*Math.log10(1+dish.reviews.length) + 0.5*recency + 0.3*verifiedRatio + 0.2*criticRatio;
+  return { avg, composite, latest, recency, verifiedRatio, criticRatio };
+}
+
+function humanHours(hours){
+  const days=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  return days.map((d,i)=>{
+    const slots = hours[i]||[];
+    if(!slots.length) return `${d}: Closed`;
+    return `${d}: ` + slots.map(([o,c])=>`${o}-${c}`).join(', ');
+  }).join(' · ');
+}
+
+// ------------------------------
+// Demo Data (same spirit as Part 1)
+// ------------------------------
+const data = {
+  cities:[
+    { id:'hyd', name:'Hyderabad', coords:{lat:17.3850, lng:78.4867}, tz:'Asia/Kolkata' },
+    { id:'mum', name:'Mumbai', coords:{lat:19.0760, lng:72.8777}, tz:'Asia/Kolkata' },
+    { id:'del', name:'Delhi', coords:{lat:28.6139, lng:77.2090}, tz:'Asia/Kolkata' },
+    { id:'blr', name:'Bengaluru', coords:{lat:12.9716, lng:77.5946}, tz:'Asia/Kolkata' },
+    { id:'chn', name:'Chennai', coords:{lat:13.0827, lng:80.2707}, tz:'Asia/Kolkata' },
+  ],
+  restaurants:[
+    {
+      id:'paradise-sec', city:'hyd', name:'Paradise Biryani — Secunderabad', type:'Chain',
+      coords:{lat:17.4422, lng:78.4980},
+      address:'SD Road, Secunderabad, Hyderabad, Telangana',
+      phone:'+91 40 2789 1234', website:'https://www.paradisefoodcourt.in', socials:{instagram:'#'},
+      hours:{0:[["11:00","23:00"]],1:[["11:00","23:00"]],2:[["11:00","23:00"]],3:[["11:00","23:00"]],4:[["11:00","23:30"]],5:[["11:00","23:30"]],6:[["11:00","23:00"]]},
+      images:[
+        'https://images.unsplash.com/photo-1604908177730-945f2752d3d6?q=80&w=1600&auto=format&fit=crop',
+        'https://images.unsplash.com/photo-1617191519400-0e36e7f4d227?q=80&w=1600&auto=format&fit=crop'
+      ]
+    },
+    {
+      id:'britannia', city:'mum', name:'Britannia & Co.', type:'Casual Dining',
+      coords:{lat:18.9389, lng:72.8355},
+      address:'Wakefield House, Ballard Estate, Mumbai, Maharashtra',
+      phone:'+91 22 2261 5264', website:'https://britanniarestaurant.in', socials:{instagram:'#'},
+      hours:{0:[],1:[["12:00","22:30"]],2:[["12:00","22:30"]],3:[["12:00","22:30"]],4:[["12:00","22:30"]],5:[["12:00","22:30"]],6:[["12:00","22:30"]]},
+      images:[
+        'https://images.unsplash.com/photo-1504674900247-0877df9cc836?q=80&w=1600&auto=format&fit=crop',
+        'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?q=80&w=1600&auto=format&fit=crop'
+      ]
+    },
+    {
+      id:'karims', city:'del', name:"Karim's Jama Masjid", type:'Casual Dining',
+      coords:{lat:28.6506, lng:77.2334}, address:"Gali Kababian, Jama Masjid, Delhi",
+      phone:'+91 11 2326 4981', website:'https://karims.in', socials:{instagram:'#'},
+      hours:{0:[["12:00","23:30"]],1:[["12:00","23:30"]],2:[["12:00","23:30"]],3:[["12:00","23:30"]],4:[["12:00","23:30"]],5:[["12:00","23:30"]],6:[["12:00","23:30"]]},
+      images:[
+        'https://images.unsplash.com/photo-1544025162-d76694265947?q=80&w=1600&auto=format&fit=crop',
+        'https://images.unsplash.com/photo-1544025163-7094a3acb9a7?q=80&w=1600&auto=format&fit=crop'
+      ]
+    },
+    {
+      id:'mtr', city:'blr', name:'MTR — Lalbagh', type:'Casual Dining',
+      coords:{lat:12.9524, lng:77.5826}, address:'Lalbagh Rd, Bengaluru, Karnataka',
+      phone:'+91 80 2222 0022', website:'https://www.mavallitiffinrooms.com', socials:{},
+      hours:{0:[["07:00","22:00"]],1:[["07:00","22:00"]],2:[["07:00","22:00"]],3:[["07:00","22:00"]],4:[["07:00","22:00"]],5:[["07:00","22:00"]],6:[["07:00","22:00"]]},
+      images:[
+        'https://images.unsplash.com/photo-1601050690198-8c9370b0f2dc?q=80&w=1600&auto=format&fit=crop',
+        'https://images.unsplash.com/photo-1604908554020-1b5d2fe31abc?q=80&w=1600&auto=format&fit=crop'
+      ]
+    },
+    {
+      id:'buhari', city:'chn', name:'Buhari Hotel — Anna Salai', type:'Chain',
+      coords:{lat:13.0611, lng:80.2590}, address:'Anna Salai, Chennai, Tamil Nadu',
+      phone:'+91 44 2852 1642', website:'https://www.buhari.in', socials:{},
+      hours:{0:[["11:00","23:00"]],1:[["11:00","23:00"]],2:[["11:00","23:00"]],3:[["11:00","23:00"]],4:[["11:00","23:30"]],5:[["11:00","23:30"]],6:[["11:00","23:00"]]},
+      images:[
+        'https://images.unsplash.com/photo-1568605114967-8130f3a36994?q=80&w=1600&auto=format&fit=crop',
+        'https://images.unsplash.com/photo-1544025164-213997da5df0?q=80&w=1600&auto=format&fit=crop'
+      ]
+    }
+  ],
+  dishes:[
+    {
+      id:'hyd-biryani', rest:'paradise-sec', city:'hyd', name:'Hyderabadi Chicken Biryani', aliases:['Dum Biryani'], cuisine:'Hyderabadi', price:320, priceLevel:2,
+      serving:{ serves:2, portion:'Large handi', weight:'750g' },
+      diet:{ vegetarian:false, vegan:false, glutenfree:true, dairyfree:false, spicy:4, containsnuts:false },
+      allergens:['Dairy (yogurt)'],
+      description:'Long-grain basmati rice layered with marinated chicken, cooked over dum with saffron, fried onions, mint, and warm spices. Served with mirchi ka salan & raita.',
+      images:[
+        'https://images.unsplash.com/photo-1604908554088-0e4bdb19df2a?q=80&w=1600&auto=format&fit=crop',
+        'https://images.unsplash.com/photo-1604908554332-76859eaeed84?q=80&w=1600&auto=format&fit=crop'
+      ],
+      reviews:[
+        { role:'critic', verified:true, rating:4.7, comment:'A benchmark dum biryani—balanced heat, fragrant rice separation, moist chicken.', ts:'2025-07-28T12:00:00+05:30' },
+        { role:'user', verified:true, rating:4.5, comment:'Excellent aroma, generous portion.', ts:'2025-08-11T20:30:00+05:30' },
+        { role:'user', verified:false, rating:4.0, comment:'Tasty but a bit oily.', ts:'2025-06-10T14:05:00+05:30' },
+        { role:'user', verified:true, rating:4.8, comment:'Consistently great; salan is superb.', ts:'2025-08-15T13:12:00+05:30' }
+      ]
+    },
+    {
+      id:'mum-berry', rest:'britannia', city:'mum', name:'Berry Pulao (Mutton)', aliases:['Berry Pulao'], cuisine:'Parsi', price:690, priceLevel:3,
+      serving:{ serves:1, portion:'Medium', weight:'450g' },
+      diet:{ vegetarian:false, vegan:false, glutenfree:true, dairyfree:true, spicy:2, containsnuts:true },
+      allergens:['Nuts (berries sometimes processed with nuts)'],
+      description:'Fragrant rice with tender mutton, barberries, fried onions, and mild spices; a Mumbai-Parsi classic.',
+      images:[ 'https://images.unsplash.com/photo-1546549039-49d0f5859a08?q=80&w=1600&auto=format&fit=crop' ],
+      reviews:[
+        { role:'critic', verified:true, rating:4.6, comment:'Iconic, subtle sweetness with tart berries cutting through richness.', ts:'2025-07-05T12:00:00+05:30' },
+        { role:'user', verified:true, rating:4.4, comment:'Unique flavour profile, perfectly cooked rice.', ts:'2025-08-01T19:10:00+05:30' },
+        { role:'user', verified:false, rating:4.2, comment:'Portion could be larger for the price.', ts:'2025-05-22T13:40:00+05:30' }
+      ]
+    },
+    {
+      id:'del-korma', rest:'karims', city:'del', name:"Mutton Korma", aliases:['Qorma'], cuisine:'Mughlai', price:360, priceLevel:2,
+      serving:{ serves:2, portion:'Medium handi', weight:'600g' },
+      diet:{ vegetarian:false, vegan:false, glutenfree:true, dairyfree:false, spicy:3, containsnuts:false },
+      allergens:['Dairy'],
+      description:'Slow-braised mutton in an aromatic gravy of onions, yogurt, and garam masala; rich, silky, deeply savoury.',
+      images:[ 'https://images.unsplash.com/photo-1645719108701-50175b8d8ace?q=80&w=1600&auto=format&fit=crop' ],
+      reviews:[
+        { role:'critic', verified:true, rating:4.4, comment:'Classic old Delhi flavours, tender meat; watch the oil layer.', ts:'2025-07-19T18:00:00+05:30' },
+        { role:'user', verified:true, rating:4.3, comment:'Great with roomali roti!', ts:'2025-08-02T21:12:00+05:30' },
+        { role:'user', verified:false, rating:3.9, comment:'Crowded but worth it.', ts:'2025-04-30T14:12:00+05:30' }
+      ]
+    },
+    {
+      id:'blr-dosa', rest:'mtr', city:'blr', name:'Masala Dosa', aliases:['Mysore Masala Dosa'], cuisine:'South Indian', price:140, priceLevel:1,
+      serving:{ serves:1, portion:'Standard', weight:'220g' },
+      diet:{ vegetarian:true, vegan:false, glutenfree:false, dairyfree:false, spicy:1, containsnuts:false },
+      allergens:['Dairy (butter/ghee)'],
+      description:'Crisp golden dosa with a spiced potato filling; served with chutneys and sambar.',
+      images:[ 'https://images.unsplash.com/photo-1649694106706-4f0681c6f99c?q=80&w=1600&auto=format&fit=crop' ],
+      reviews:[
+        { role:'critic', verified:true, rating:4.8, comment:'Paper-crisp with superb fermentation tang; benchmark dosa.', ts:'2025-07-25T09:00:00+05:30' },
+        { role:'user', verified:true, rating:4.7, comment:'Consistently amazing; expect a queue.', ts:'2025-08-12T10:10:00+05:30' },
+        { role:'user', verified:false, rating:4.6, comment:'Ghee lovers’ paradise.', ts:'2025-06-02T08:02:00+05:30' }
+      ]
+    },
+    {
+      id:'chn-65', rest:'buhari', city:'chn', name:'Chicken 65', aliases:[], cuisine:'South Indian', price:260, priceLevel:1,
+      serving:{ serves:2, portion:'Small plate', weight:'300g' },
+      diet:{ vegetarian:false, vegan:false, glutenfree:true, dairyfree:true, spicy:3, containsnuts:false },
+      allergens:[],
+      description:'Crispy fried chicken morsels tossed with curry leaves, chilli, and aromatics; an iconic Chennai invention.',
+      images:[ 'https://images.unsplash.com/photo-1532550907401-a500c9a57435?q=80&w=1600&auto=format&fit=crop' ],
+      reviews:[
+        { role:'critic', verified:true, rating:4.5, comment:'Punchy, aromatic; balanced heat and texture.', ts:'2025-07-12T13:00:00+05:30' },
+        { role:'user', verified:true, rating:4.4, comment:'Crisp outside, juicy inside.', ts:'2025-08-03T20:22:00+05:30' },
+        { role:'user', verified:false, rating:4.1, comment:'Slightly salty on my visit.', ts:'2025-05-03T19:12:00+05:30' }
+      ]
+    }
+  ]
+};
+
+// demo photo store (in-memory)
+const photoStore = new Map(); // key: dishId -> [{url, approved}]
+
+// ------------------------------
+// Filtering & Sorting helpers
+// ------------------------------
+function applyFilters(list, params){
+  const { q, city, cuisine, diet, type, price, spicyMin } = params;
+  return list.filter(d => {
+    if(city && d.city !== city) return false;
+    if(q){
+      const need = q.toLowerCase();
+      const pool = [d.name, ...(d.aliases||[])].join(' ').toLowerCase();
+      if(!pool.includes(need)) return false;
+    }
+    if(cuisine && d.cuisine !== cuisine) return false;
+    if(price && String(d.priceLevel) !== String(price)) return false;
+    if(diet){ if(!d.diet[diet]) return false; }
+    if(type){
+      const rest = data.restaurants.find(r=>r.id===d.rest);
+      if(!rest || rest.type !== type) return false;
+    }
+    if(spicyMin){ if(!d.diet.spicy || d.diet.spicy < Number(spicyMin)) return false; }
+    return true;
+  });
+}
+
+function sortDishes(list, params){
+  const { sort, lat, lng } = params;
+  return list.sort((a,b)=>{
+    const A = computeStats(a), B = computeStats(b);
+    const restA = data.restaurants.find(r=>r.id===a.rest), restB = data.restaurants.find(r=>r.id===b.rest);
+    if(sort==='best') return B.composite - A.composite || (B.avg - A.avg);
+    if(sort==='rating') return (B.avg - A.avg);
+    if(sort==='reviews') return (b.reviews.length - a.reviews.length) || (B.avg - A.avg);
+    if(sort==='new') return (B.latest - A.latest);
+    if(sort==='priceAsc') return (a.price - b.price);
+    if(sort==='priceDesc') return (b.price - a.price);
+    if(sort==='near' && lat && lng){
+      const da = haversineMeters({lat:+lat,lng:+lng}, restA.coords);
+      const db = haversineMeters({lat:+lat,lng:+lng}, restB.coords);
+      return da - db;
+    }
+    return B.composite - A.composite;
+  });
+}
+
+function summarizeDish(d, params){
+  const rest = data.restaurants.find(r=>r.id===d.rest);
+  const st = computeStats(d);
+  const open = isOpenNow(rest.hours);
+  const out = {
+    id: d.id,
+    name: d.name,
+    cuisine: d.cuisine,
+    city: d.city,
+    aliases: d.aliases,
+    price: d.price,
+    priceLevel: d.priceLevel,
+    serving: d.serving,
+    diet: d.diet,
+    allergens: d.allergens,
+    description: d.description,
+    images: d.images,
+    reviewsCount: d.reviews.length,
+    ratingAvg: Number(st.avg.toFixed(2)),
+    composite: Number(st.composite.toFixed(4)),
+    restaurant: {
+      id: rest.id, name: rest.name, type: rest.type, coords: rest.coords,
+      address: rest.address, phone: rest.phone, website: rest.website, hours: rest.hours
+    },
+    openNow: open
+  };
+  if(params.lat && params.lng){
+    out.distanceMeters = Math.round(haversineMeters({lat:+params.lat,lng:+params.lng}, rest.coords));
+  }
+  return out;
+}
+
+// ------------------------------
+// API routes
+// ------------------------------
+app.get('/api/cities', (req,res)=>{
+  res.json(data.cities);
+});
+
+app.get('/api/dishes', (req,res)=>{
+  const { q='', city='', cuisine='', diet='', type='', price='', sort='best', lat, lng, spicyMin='' } = req.query;
+  let list = applyFilters([...data.dishes], { q, city, cuisine, diet, type, price, spicyMin });
+  list = sortDishes(list, { sort, lat, lng });
+  const payload = list.map(d => summarizeDish(d, { lat, lng }));
+  res.json(payload);
+});
+
+app.get('/api/dishes/:id', (req,res)=>{
+  const dish = data.dishes.find(d=> d.id === req.params.id);
+  if(!dish) return res.status(404).json({ error: 'Not found' });
+  const payload = summarizeDish(dish, req.query);
+  payload.ratingBreakdown = renderBreakdownCounts(dish.reviews);
+  payload.reviews = dish.reviews; // note: demo only; would paginate in prod
+  // attach approved photos
+  payload.photos = (photoStore.get(dish.id)||[]).filter(p=>p.approved);
+  res.json(payload);
+});
+
+app.get('/api/restaurants/:id', (req,res)=>{
+  const r = data.restaurants.find(x=> x.id === req.params.id);
+  if(!r) return res.status(404).json({ error: 'Not found' });
+  res.json({ ...r, openNow: isOpenNow(r.hours), hoursHuman: humanHours(r.hours) });
+});
+
+// Demo photo submission & moderation
+app.post('/api/photos', (req,res)=>{
+  const { dishId, url, approved=false } = req.body || {};
+  if(!dishId || !url) return res.status(400).json({ error:'dishId and url required' });
+  const list = photoStore.get(dishId) || [];
+  list.push({ url, approved: !!approved });
+  photoStore.set(dishId, list);
+  res.json({ ok:true, pending: !approved });
+});
+
+app.get('/api/mod/photos', (req,res)=>{
+  const { dishId } = req.query;
+  if(!dishId) return res.status(400).json({ error:'dishId required' });
+  const list = photoStore.get(dishId) || [];
+  res.json(list);
+});
+
+app.post('/api/mod/photos/toggle', (req,res)=>{
+  const { dishId, url } = req.body || {};
+  if(!dishId || !url) return res.status(400).json({ error:'dishId and url required' });
+  const list = photoStore.get(dishId) || [];
+  const idx = list.findIndex(p=>p.url === url);
+  if(idx === -1) return res.status(404).json({ error:'photo not found' });
+  list[idx].approved = !list[idx].approved;
+  photoStore.set(dishId, list);
+  res.json({ ok:true, approved:list[idx].approved });
+});
+
+// Demo review submission (no auth, no validation — for prototype only)
+app.post('/api/reviews', (req,res)=>{
+  const { dishId, rating, comment='', verified=false, role='user' } = req.body || {};
+  const dish = data.dishes.find(d=> d.id === dishId);
+  if(!dish) return res.status(404).json({ error:'dish not found' });
+  const r = { role, verified: !!verified, rating: Number(rating)||0, comment, ts: new Date().toISOString() };
+  if(r.rating < 1 || r.rating > 5) return res.status(400).json({ error:'rating must be 1..5' });
+  dish.reviews.push(r);
+  const st = computeStats(dish);
+  res.json({ ok:true, ratingAvg: Number(st.avg.toFixed(2)), reviewsCount: dish.reviews.length });
+});
+
+// Health
+app.get('/api/health', (req,res)=> res.json({ ok:true }));
+
+// ------------------------------
+// Start
+// ------------------------------
+const PORT = process.env.PORT || 8080;
+app.listen(PORT, ()=>{
+  console.log(`DishScout Pro API running on http://localhost:${PORT}`);
+});
+
+/*
+PostgreSQL schema (future-ready, optional now)
+---------------------------------------------
+
+-- Cities
+CREATE TABLE cities (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  lat DOUBLE PRECISION NOT NULL,
+  lng DOUBLE PRECISION NOT NULL,
+  tz  TEXT NOT NULL
+);
+
+-- Restaurants
+CREATE TABLE restaurants (
+  id TEXT PRIMARY KEY,
+  city_id TEXT REFERENCES cities(id),
+  name TEXT NOT NULL,
+  type TEXT,
+  address TEXT,
+  phone TEXT,
+  website TEXT,
+  hours JSONB,
+  lat DOUBLE PRECISION,
+  lng DOUBLE PRECISION
+);
+CREATE INDEX restaurants_city_idx ON restaurants(city_id);
+CREATE INDEX restaurants_gix ON restaurants USING GIST (POINT(lat, lng));
+
+-- Dishes
+CREATE TABLE dishes (
+  id TEXT PRIMARY KEY,
+  restaurant_id TEXT REFERENCES restaurants(id),
+  name TEXT NOT NULL,
+  aliases TEXT[],
+  cuisine TEXT,
+  price INTEGER,
+  price_level SMALLINT,
+  serving JSONB,
+  diet JSONB,
+  allergens TEXT[],
+  description TEXT
+);
+CREATE INDEX dishes_txt_idx ON dishes USING GIN (to_tsvector('english', name || ' ' || coalesce(description,'')));
+
+-- Reviews
+CREATE TABLE reviews (
+  id BIGSERIAL PRIMARY KEY,
+  dish_id TEXT REFERENCES dishes(id),
+  role TEXT CHECK (role IN ('user','critic')),
+  verified BOOLEAN DEFAULT FALSE,
+  rating NUMERIC(2,1) CHECK (rating>=1 AND rating<=5),
+  comment TEXT,
+  ts TIMESTAMPTZ DEFAULT now()
+);
+CREATE INDEX reviews_dish_ts_idx ON reviews(dish_id, ts DESC);
+
+-- Photos (user-submitted)
+CREATE TABLE photos (
+  id BIGSERIAL PRIMARY KEY,
+  dish_id TEXT REFERENCES dishes(id),
+  url TEXT NOT NULL,
+  approved BOOLEAN DEFAULT FALSE,
+  ts TIMESTAMPTZ DEFAULT now()
+);
+
+-- Optionally: use PostgreSQL full-text for search, and add a materialized view for critic/verified-weighted scores.
+*/
+  </script>
+</body>
+</html>
+
